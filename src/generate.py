@@ -1,4 +1,4 @@
-﻿"""Generate cited answers using the Retriever + Groq Llama 3.3 70B.
+"""Generate cited answers using the Retriever + Groq (default: openai/gpt-oss-120b).
 
 Public API: Generator().answer(question, decompose=True, top_k_per_entity=5, ...)
 
@@ -19,7 +19,12 @@ from groq import Groq
 
 from src.decompose import detect_entities
 
-DEFAULT_MODEL = "llama-3.3-70b-versatile"
+# Groq shut down llama-3.3-70b-versatile on 16 Aug 2026; every call then failed
+# with "model_decommissioned". openai/gpt-oss-120b is Groq's recommended
+# replacement. Override with GROQ_MODEL in .env without touching code.
+DEFAULT_MODEL = "openai/gpt-oss-120b"
+FALLBACK_MODEL = "openai/gpt-oss-20b"
+DEFAULT_REASONING_EFFORT = "low"
 DEFAULT_MODE = "hybrid"
 DEFAULT_TOP_K = 10
 DEFAULT_TOP_K_PER_ENTITY = 5
@@ -189,7 +194,7 @@ def _extract_filter_kwargs(filters):
 class Generator:
     """Holds heavy state (Retriever, Groq client) so multiple calls share it."""
 
-    def __init__(self, retriever=None, model: str = DEFAULT_MODEL):
+    def __init__(self, retriever=None, model: Optional[str] = None):
         load_dotenv()
         api_key = os.getenv("GROQ_API_KEY")
         if not api_key:
@@ -197,8 +202,51 @@ class Generator:
                 "GROQ_API_KEY not found. Create .env with: GROQ_API_KEY=gsk_..."
             )
         self.client = Groq(api_key=api_key)
-        self.model = model
+        self.model = model or os.getenv("GROQ_MODEL") or DEFAULT_MODEL
+        self.fallback_model = os.getenv("GROQ_FALLBACK_MODEL") or FALLBACK_MODEL
+        self.reasoning_effort = (
+            os.getenv("GROQ_REASONING_EFFORT") or DEFAULT_REASONING_EFFORT
+        )
         self.retriever = retriever  # may be None; lazy-loaded on first answer()
+
+    def _model_params(self, model: str) -> dict:
+        """Extra request params for reasoning models (gpt-oss on Groq).
+
+        Low effort keeps latency close to the old Llama path; hiding the
+        reasoning keeps message.content as clean JSON.
+        """
+        if model.startswith("openai/gpt-oss"):
+            return {"extra_body": {
+                "reasoning_effort": self.reasoning_effort,
+                "include_reasoning": False,
+            }}
+        return {}
+
+    def _complete(self, messages: list[dict], temperature: float):
+        """Chat completion in JSON mode, falling back to a second model if
+        Groq reports the configured one as retired or unknown."""
+        models = [self.model]
+        if self.fallback_model and self.fallback_model != self.model:
+            models.append(self.fallback_model)
+        last_error = None
+        for model in models:
+            try:
+                return self.client.chat.completions.create(
+                    model=model,
+                    messages=messages,
+                    response_format={"type": "json_object"},
+                    temperature=temperature,
+                    **self._model_params(model),
+                )
+            except Exception as e:  # groq.NotFoundError / BadRequestError
+                msg = str(e).lower()
+                if any(k in msg for k in ("decommissioned", "model_not_found",
+                                          "does not exist", "not supported")):
+                    print(f"[generate] model {model!r} unavailable: {e}", flush=True)
+                    last_error = e
+                    continue
+                raise
+        raise RuntimeError(f"No usable Groq model (tried {models}): {last_error}")
 
     def _get_retriever(self):
         if self.retriever is None:
@@ -284,13 +332,11 @@ class Generator:
         user_prompt = _build_user_prompt(question, chunks)
 
         t1 = time.time()
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=[
+        response = self._complete(
+            [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": user_prompt},
             ],
-            response_format={"type": "json_object"},
             temperature=temperature,
         )
         generate_ms = (time.time() - t1) * 1000
@@ -360,13 +406,11 @@ class Generator:
         user_prompt = _build_synthesis_user_prompt(question, all_chunks, entities)
 
         t1 = time.time()
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=[
+        response = self._complete(
+            [
                 {"role": "system", "content": SYNTHESIS_SYSTEM_PROMPT},
                 {"role": "user", "content": user_prompt},
             ],
-            response_format={"type": "json_object"},
             temperature=temperature,
         )
         generate_ms = (time.time() - t1) * 1000
@@ -452,7 +496,7 @@ class Generator:
 
 def _parse_cli_args():
     p = argparse.ArgumentParser(
-        description="Generate cited answers using hybrid retrieval + Llama 3.3 70B."
+        description="Generate cited answers using hybrid retrieval + a Groq LLM."
     )
     p.add_argument("--question", "-q", required=True, help="The question to answer.")
     p.add_argument("--mode", default=DEFAULT_MODE,
