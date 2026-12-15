@@ -17,9 +17,9 @@ client = OpenAI(
     base_url="https://api.groq.com/openai/v1"
 )
 resp = client.chat.completions.create(
-    model="llama-3.3-70b-versatile",
+    model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
     messages=[{"role": "user", "content": "Reply with exactly: Groq works"}],
-    max_tokens=10,
+    max_tokens=200,  # gpt-oss reasons before answering; 10 tokens would return empty
 )
 print(f"Groq says: {resp.choices[0].message.content}")
 

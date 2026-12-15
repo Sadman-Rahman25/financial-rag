@@ -47,7 +47,7 @@ Useful retrieval over them has to handle four things at once:
 
 User asks a question → entity detection identifies which of the 5 companies are mentioned → router chooses the path:
 
-- **Single-entity question** → top-10 hybrid retrieval (Dense + BM25 fused by RRF) → Groq Llama 3.3 70B generates an answer with `[chunk_N]` citations or a grounded refusal.
+- **Single-entity question** → top-10 hybrid retrieval (Dense + BM25 fused by RRF) → Groq `openai/gpt-oss-120b` generates an answer with `[chunk_N]` citations or a grounded refusal.
 - **Cross-company question** → query decomposed into per-entity retrieval (5 chunks per entity, ticker-filtered) → one synthesis LLM call → answer attributing each claim to the correct company.
 
 The Streamlit UI surfaces everything: the answer, which entities were detected, the retrieved chunks with their metadata (ticker, fiscal year, section), and per-query token cost.
@@ -85,7 +85,7 @@ flowchart LR
         SE["Single-entity path<br/>top-10 hybrid"]
         CC["Cross-company path<br/>top-5 per entity<br/>(ticker-filtered)"]
         HR["Hybrid Retrieval<br/>Dense + BM25<br/>RRF fusion (k=60)"]
-        G["Groq Llama 3.3 70B<br/>+ ENTITY MATCH rule<br/>+ refusal contract"]
+        G["Groq gpt-oss-120b<br/>+ ENTITY MATCH rule<br/>+ refusal contract"]
         OUT[/"Answer + citations<br/>or grounded refusal"/]
 
         U --> ED --> R
@@ -108,7 +108,7 @@ Three things this diagram tries to make obvious:
 
 | Layer | Tool | Notes |
 |---|---|---|
-| Generation | Llama 3.3 70B via Groq | Free tier; OpenAI-compatible API |
+| Generation | `openai/gpt-oss-120b` via Groq (override with `GROQ_MODEL`) | Free tier; OpenAI-compatible API. Replaced `llama-3.3-70b-versatile`, which Groq shut down on 16 Aug 2026 |
 | Embeddings | BAAI/bge-large-en-v1.5 | 1024-dim, top of MTEB at its size |
 | Vector store | Qdrant (local file mode) | No Docker, no separate server |
 | Sparse retrieval | `rank-bm25` | |
@@ -419,7 +419,7 @@ This is the current state of the project, honestly assessed. The "next steps" co
 ## Acknowledgments
 
 - [SEC EDGAR](https://www.sec.gov/edgar) for free public 10-K access
-- [Groq](https://groq.com/) for free Llama 3.3 70B inference
+- [Groq](https://groq.com/) for free LLM inference
 - [BAAI](https://huggingface.co/BAAI) for open-weight BGE embeddings
 - [LlamaIndex](https://www.llamaindex.ai/) team for LlamaParse + the framework
 - [Qdrant](https://qdrant.tech/) for the vector DB

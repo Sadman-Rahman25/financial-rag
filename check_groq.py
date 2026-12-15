@@ -1,4 +1,4 @@
-"""Smoke test: confirm Groq + Llama 3.3 70B is reachable from this machine.
+"""Smoke test: confirm Groq + the configured model (default openai/gpt-oss-120b) is reachable from this machine.
 
 Safe to delete after Stage 1 completes successfully.
 """
@@ -18,16 +18,18 @@ if not api_key.startswith("gsk_"):
     print(f"WARNING: key doesn't start with 'gsk_' - is it really a Groq key?")
 
 print(f"API key found: {api_key[:8]}...{api_key[-4:]}  (length: {len(api_key)})")
-print("Sending one test message to Llama 3.3 70B on Groq ...\n")
+MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+print(f"Sending one test message to {MODEL} on Groq ...\n")
 
 client = Groq(api_key=api_key)
 response = client.chat.completions.create(
-    model="llama-3.3-70b-versatile",
+    model=MODEL,
     messages=[
         {"role": "system", "content": "You are concise."},
         {"role": "user", "content": "In exactly one sentence, what is Apple Inc.?"},
     ],
-    max_tokens=80,
+    max_tokens=400,  # gpt-oss spends some tokens on hidden reasoning
+    extra_body={"reasoning_effort": "low", "include_reasoning": False} if MODEL.startswith("openai/gpt-oss") else None,
     temperature=0.2,
 )
 

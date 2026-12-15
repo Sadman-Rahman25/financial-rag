@@ -1,6 +1,6 @@
 """src/run_generation.py - Day 9: batch generation across the full eval set.
 
-For each question in data/eval/questions.jsonl, runs retrieval + Llama 3.3 70B
+For each question in data/eval/questions.jsonl, runs retrieval + the Groq LLM
 generation with citations. Saves all results to results/day9_generation.json.
 
 Supports --resume to skip questions that already have successful results, so
